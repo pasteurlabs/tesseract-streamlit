@@ -17,11 +17,9 @@ All other members are private or ``TypedDict`` definitions.
 """
 
 import copy
-import functools
 import importlib.util
 import inspect
 import math
-import operator
 import sys
 import typing
 import warnings
@@ -31,6 +29,7 @@ from typing import NotRequired
 import orjson
 import pyvista as pv
 import requests
+from tesseract_core.sdk import schema_tree
 
 __all__ = [
     "FuncDescription",
@@ -176,98 +175,31 @@ def _register_udfs(file_path: Path) -> UdfRegister:
     return udf_register
 
 
-def _chain_subscript(
-    data: dict[str, typing.Any], keys: typing.Sequence[str]
-) -> typing.Any:
-    """Repeatedly subscripts nested dicts from a sequence of keys.
+def _is_scalar(node: schema_tree.ArraySchema) -> bool:
+    """Whether an array input is 0-dimensional, so the Tesseract expects a scalar.
 
-    For example, ``data["key1"]["key2"]["key3"]`` is equivalent to
-    ``_chain_subscript(data, ["key1", "key2", "key3"])``.
-
-    Args:
-        data: Dictionary of dictionaries (with string keys).
-        keys: Keys to be applied as subscripts in order of nesting.
-
-    Returns:
-        The value of the dictionary given by repeatedly subscripting
-        ``data`` with ``keys``.
+    Older tesseract-core versions write a scalar's shape as ``items`` with
+    ``maxItems: 0``, which ``schema_tree`` reads as an array of any rank.
     """
-    return functools.reduce(operator.getitem, keys, data)
+    shape_schema = node.schema.get("properties", {}).get("shape", {})
+    return node.shape == () or shape_schema.get("maxItems") == 0
 
 
-def _resolve_refs(schema_node: typing.Any, schema: dict[str, typing.Any]) -> typing.Any:
-    """Recursively expands '$ref' paths in the OpenAPI Specification.
-
-    Recursively descends into nested dictionaries and lists (such as
-    ``anyOf``), locating '$ref' keys. Where these are found, the URI
-    path to elsewhere in the dictionary is resolved, yielding a
-    dictionary. This dictionary is then merged with the parent
-    dictionary where the '$ref' key was located.
-
-    This expands the OpenAPI specification dictionary, allowing more
-    simple and explicit processing later.
-
-    Args:
-        schema_node: Current node beneath which we wish to resolve.
-        schema: Full OpenAPI specification dictionary.
-
-    Returns:
-        Schema data stored under '$ref' keys inlined in their parent
-        dictionaries.
-    """
-    if isinstance(schema_node, list):
-        return [_resolve_refs(item, schema) for item in schema_node]
-    # base case: if not a dict / has no $ref, return as-is
-    if not isinstance(schema_node, dict):
-        return schema_node
-    if "$ref" in schema_node:
-        schema_node = copy.deepcopy(schema_node)
-        ref_path = schema_node.pop("$ref").lstrip("#/").split("/")
-        target = copy.deepcopy(_chain_subscript(schema, ref_path))
-        # recursively resolve refs
-        schema_node.update(_resolve_refs(target, schema))
-        return schema_node
-    # if dict without $ref, process nested dicts (eg. properties or items)
-    resolved = {}
-    for key, value in schema_node.items():
-        resolved[key] = _resolve_refs(value, schema)
-    return resolved
-
-
-ARRAY_PROPS = {"dtype", "shape", "data"}  # if a dict has these keys => array
-
-
-def _is_scalar(shape_dict: dict[str, typing.Any]) -> bool:
-    """Determines whether or not an array input is a scalar.
+def _scalar_type(dtype: str | None) -> str:
+    """Maps the declared dtype of a 0-d array onto a primitive field type.
 
     Array dtypes in a Tesseract ``InputSchema`` may be used without
     being wrapped in an Array generic, *eg.* ``Float32``, rather
-    than ``Array[Float32]``. In this instance, they are marked up as
-    arrays in the OpenAPI Specification, but the Tesseract inputs expect
-    a scalar.
-
-    This function checks the shape of a field identified as an "array"
-    and determines if it is, in fact, a scalar value.
+    than ``Array[Float32]``. These are arrays in the OpenAPI
+    Specification with shape ``()``, but the Tesseract expects a scalar.
 
     Args:
-        shape_dict: Dictionary under the "shape" key of an array schema.
-
-    Returns:
-        ``True`` if the shape is 0-dimensional, ``False`` otherwise.
-    """
-    return shape_dict.get("minItems") == shape_dict.get("maxItems") == 0
-
-
-def _scalar_type(dtype_dict: dict[str, typing.Any]) -> str:
-    """Maps the declared dtype of a 0-d array onto a primitive field type.
-
-    Args:
-        dtype_dict: Dictionary under the "dtype" key of an array schema.
+        dtype: The dtype the array schema declares, or ``None`` if it
+            accepts any dtype.
 
     Returns:
         "boolean", "integer", or "number".
     """
-    dtype = (dtype_dict.get("examples") or [None])[0]
     if dtype == "bool":
         return "boolean"
     if isinstance(dtype, str) and dtype.startswith(("int", "uint")):
@@ -334,18 +266,41 @@ def _key_to_title(key: str) -> str:
     return key.replace("_", " ").title()
 
 
-def _unwrap_optional(field_data: dict[str, typing.Any]) -> dict[str, typing.Any]:
+def _field_data(
+    raw: dict[str, typing.Any], node: schema_tree.SchemaNode
+) -> dict[str, typing.Any]:
+    """The schema of a field, with any ``$ref`` (or ``allOf``) inlined.
+
+    ``schema_tree`` keeps the schema it parsed each node from, but for a
+    ``$ref`` that is the referenced schema, without the keys next to the
+    ``$ref`` in the field itself. Those are merged in, and the referenced
+    schema's own keys take precedence.
+    """
+    if node.schema is raw:
+        return raw
+    outer = {key: val for key, val in raw.items() if key not in ("$ref", "allOf")}
+    return {**outer, **node.schema}
+
+
+def _unwrap_optional(
+    node: schema_tree.SchemaNode, field_data: dict[str, typing.Any]
+) -> tuple[schema_tree.SchemaNode, dict[str, typing.Any]]:
     """Replaces ``anyOf: [X, {"type": "null"}]`` (``X | None``) with ``X``.
 
     The field's own keys (title, description, default) take precedence
     over those of ``X``.
     """
-    options = field_data.get("anyOf", [])
-    non_null = [opt for opt in options if opt.get("type") != "null"]
-    if len(non_null) != 1 or len(options) != 2:
-        return field_data
+    if not isinstance(node, schema_tree.UnionSchema) or len(node.members) != 2:
+        return node, field_data
+    non_null = [
+        member
+        for member in node.members
+        if not (isinstance(member, schema_tree.ScalarSchema) and member.type == "null")
+    ]
+    if len(non_null) != 1:
+        return node, field_data
     outer = {key: val for key, val in field_data.items() if key != "anyOf"}
-    return {**non_null[0], **outer}
+    return non_null[0], {**non_null[0].schema, **outer}
 
 
 def _format_field(
@@ -353,7 +308,8 @@ def _format_field(
     field_data: dict[str, typing.Any],
     ancestors: list[str],
     use_title: bool,
-    required_keys: set[str] | None = None,
+    required_keys: typing.Collection[str] | None = None,
+    node: schema_tree.SchemaNode | None = None,
 ) -> _InputField:
     """Formats a node of the OAS tree representing an input field.
 
@@ -364,37 +320,30 @@ def _format_field(
             nested.
         use_title: whether to use the OAS formatted title, or the
             field_key.
-        required_keys: set of field keys that are required by the
-            parent schema. If ``None``, no fields are marked required.
+        required_keys: field keys that are required by the parent
+            schema. If ``None``, no fields are marked required.
+        node: the field's parsed schema. Parsed from ``field_data`` if
+            not given, which then must not contain a ``$ref``.
 
     Returns:
         Formatted input field data.
     """
+    if node is None:
+        node = schema_tree.parse(field_data)
     is_required = field_key in (required_keys or set())
     field = _InputField(
-        type=field_data["type"],
+        type=field_data.get("type"),
         title=field_data.get("title", field_key) if use_title else field_key,
         description=field_data.get("description", None),
         ancestors=[*ancestors, field_key],
         required=is_required,
     )
 
-    if "properties" not in field_data:  # signals a Python primitive type
-        if field["type"] != "object":
-            default_val = field_data.get("default", None)
-            if (field_data["type"] == "string") and (default_val is None):
-                default_val = ""
-            field["default"] = default_val
-            if field_data["type"] in ("number", "integer"):
-                field["number_constraints"] = _number_constraints(
-                    field_data, is_integer=field_data["type"] == "integer"
-                )
-        return field
-    field["title"] = _key_to_title(field_key) if use_title else field_key
-    if ARRAY_PROPS <= set(field_data["properties"]):
+    if isinstance(node, schema_tree.ArraySchema):
+        field["title"] = _key_to_title(field_key) if use_title else field_key
         data_type = "array"
-        if _is_scalar(field_data["properties"]["shape"]):
-            data_type = _scalar_type(field_data["properties"]["dtype"])
+        if _is_scalar(node):
+            data_type = _scalar_type(node.dtype)
             field["default"] = field_data.get("default", None)
             if data_type != "boolean":
                 field["number_constraints"] = _number_constraints(
@@ -402,24 +351,35 @@ def _format_field(
                 )
         field["type"] = data_type
         return field
-    # at this point, not an array or primitive, so must be composite
-    field["type"] = "composite"
+    if isinstance(node, schema_tree.ObjectSchema) and "properties" in node.schema:
+        field["title"] = _key_to_title(field_key) if use_title else field_key
+        field["type"] = "composite"
+        return field
+    # a Python primitive type, or a dict or list given as JSON
+    field["type"] = field_data["type"]
+    if field["type"] != "object":
+        default_val = field_data.get("default", None)
+        if (field_data["type"] == "string") and (default_val is None):
+            default_val = ""
+        field["default"] = default_val
+        if field_data["type"] in ("number", "integer"):
+            field["number_constraints"] = _number_constraints(
+                field_data, is_integer=field_data["type"] == "integer"
+            )
     return field
 
 
 def _simplify_schema(
-    schema_node: dict[str, typing.Any],
-    accum: list | None = None,
-    ancestors: list | None = None,
+    schema_node: schema_tree.ObjectSchema,
+    ancestors: list[str] | None = None,
     use_title: bool = True,
-    required_keys: set[str] | None = None,
 ) -> list[_InputField]:
     """Returns a flat simplified representation of the ``InputSchema``.
 
-    The resolved OpenAPI specification dictionary is visited recursively
-    to accumulate ``_InputField`` descriptions of each input field
-    required by the Tesseract. These are accumulated in a list, and have
-    no nested structure, for ease-of-use in the Streamlit template.
+    The parsed ``InputSchema`` is visited recursively to accumulate
+    ``_InputField`` descriptions of each input field required by the
+    Tesseract. These are accumulated in a list, and have no nested
+    structure, for ease-of-use in the Streamlit template.
 
     Nesting is removed by instead creating a list of ancestors for each
     field. This lists each schema below which the input was nested in.
@@ -429,45 +389,41 @@ def _simplify_schema(
     as containers in the Streamlit web UI.
 
     Args:
-        schema_node: Current node beneath which we collect inputs.
-        accum: List containing the inputs we are accumulating.
-        ancestors: Ancestors which the parent node is nested beneath,
+        schema_node: The parsed model whose fields we collect.
+        ancestors: Ancestors which the model is nested beneath,
             *eg.* the names of the parent schemas, in order.
         use_title: Sets whether to use the OAS generated title. These
             are the parameter names, with spaces instead of underscores,
             and capitalised. If False, will use the parameter name
             without formatting. Default is True.
-        required_keys: set of field keys that are required at the
-            current nesting level. If ``None``, no fields are marked
-            required.
 
     Returns:
         List of ``_InputField`` instances, describing the structure of
         the inputs for the Streamlit app.
     """
-    if accum is None:
-        accum = []
-    if ancestors is None:
-        ancestors = []
-    for child_key, child_val in schema_node.items():
-        child_val = _unwrap_optional(child_val)
-        child_data = _format_field(
-            child_key, child_val, ancestors, use_title, required_keys
+    ancestors = ancestors or []
+    raw_properties = schema_node.schema.get("properties", {})
+    accum: list[_InputField] = []
+    for child_key, child_node in schema_node.properties.items():
+        child_data = _field_data(raw_properties[child_key], child_node)
+        child_node, child_data = _unwrap_optional(child_node, child_data)
+        field = _format_field(
+            child_key,
+            child_data,
+            ancestors,
+            use_title,
+            schema_node.required,
+            node=child_node,
         )
-        accum.append(child_data)
-        if child_data["type"] != "composite":
-            continue
-        child_required = set(child_val.get("required", []))
-        accum.extend(
-            _simplify_schema(
-                child_val["properties"],
-                [],
-                child_data["ancestors"],
-                use_title,
-                child_required,
-            )
-        )
+        accum.append(field)
+        if field["type"] == "composite":
+            accum.extend(_simplify_schema(child_node, field["ancestors"], use_title))
     return accum
+
+
+def _input_schema(oas: dict[str, typing.Any]) -> schema_tree.ObjectSchema:
+    """The Tesseract's parsed ``InputSchema``, from its OpenAPI Specification."""
+    return schema_tree.parse(oas, "#/components/schemas/Apply_InputSchema")
 
 
 class TesseractMetadata(typing.TypedDict):
@@ -540,7 +496,7 @@ def _parse_tesseract_oas(
 ) -> tuple[TesseractMetadata, list[JinjaField]]:
     """Parses Tesseract OAS into a flat list of dictionaries.
 
-    Recursively resolves the arbitrarily nested ``InputSchema`` for a
+    Parses the arbitrarily nested ``InputSchema`` of a
     Tesseract API Input Schema. This is primarily to enable a simple
     compatibility layer between Tesseract API and templating engines.
 
@@ -563,14 +519,7 @@ def _parse_tesseract_oas(
         version=data["info"]["version"],
         description=data["info"].get("description", apply_descr),
     )
-    input_schema = data["components"]["schemas"]["Apply_InputSchema"]
-    resolved_schema = _resolve_refs(input_schema, data)
-    top_level_required = set(resolved_schema.get("required", []))
-    input_fields = _simplify_schema(
-        resolved_schema["properties"],
-        use_title=pretty_headings,
-        required_keys=top_level_required,
-    )
+    input_fields = _simplify_schema(_input_schema(data), use_title=pretty_headings)
     jinja_fields = [_input_to_jinja(field) for field in input_fields]
     return metadata, jinja_fields
 
