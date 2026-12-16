@@ -8,7 +8,9 @@ from tesseract_core.runtime import Array, Float32
 class Hobby(BaseModel):
     name: str = Field(description="Name of the activity.")
     active: bool = Field(description="Does the person actively engage with it?")
-    experience: int = Field(description="Experience practising it in years.", minimum=0)
+    experience: int = Field(
+        description="Experience practising it in years.", ge=0, le=120
+    )
 
 
 class InputSchema(BaseModel):

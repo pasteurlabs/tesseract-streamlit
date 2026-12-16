@@ -175,16 +175,6 @@ def _register_udfs(file_path: Path) -> UdfRegister:
     return udf_register
 
 
-def _is_scalar(node: schema_tree.ArraySchema) -> bool:
-    """Whether an array input is 0-dimensional, so the Tesseract expects a scalar.
-
-    Older tesseract-core versions write a scalar's shape as ``items`` with
-    ``maxItems: 0``, which ``schema_tree`` reads as an array of any rank.
-    """
-    shape_schema = node.schema.get("properties", {}).get("shape", {})
-    return node.shape == () or shape_schema.get("maxItems") == 0
-
-
 def _scalar_type(dtype: str | None) -> str:
     """Maps the declared dtype of a 0-d array onto a primitive field type.
 
@@ -342,7 +332,7 @@ def _format_field(
     if isinstance(node, schema_tree.ArraySchema):
         field["title"] = _key_to_title(field_key) if use_title else field_key
         data_type = "array"
-        if _is_scalar(node):
+        if node.shape == ():  # a 0-d array, sent as a scalar
             data_type = _scalar_type(node.dtype)
             field["default"] = field_data.get("default", None)
             if data_type != "boolean":
