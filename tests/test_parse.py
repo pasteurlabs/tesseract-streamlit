@@ -115,12 +115,7 @@ def test_needs_pyvista(mock_udf_reg: parse.UdfRegister) -> None:
 def test_schema_parse(mock_schema: bytes, mock_schema_fields: bytes) -> None:
     # parse the mock OAS to get the input fields
     schema_data = orjson.loads(mock_schema)
-    input_schema = schema_data["components"]["schemas"]["Apply_InputSchema"]
-    resolved_schema = parse._resolve_refs(input_schema, schema_data)
-    top_level_required = set(resolved_schema.get("required", []))
-    mock_input_fields = parse._simplify_schema(
-        resolved_schema["properties"], required_keys=top_level_required
-    )
+    mock_input_fields = parse._simplify_schema(parse._input_schema(schema_data))
     # check that the input fields match the pre-computed values
     precomputed_fields = orjson.loads(mock_schema_fields)
     assert mock_input_fields == precomputed_fields, (
@@ -276,7 +271,12 @@ def test_blank_optional_array_left_out_of_inputs(monkeypatch) -> None:
         "default": [1.0, 2.0],
         "properties": {
             "object_type": {"type": "string", "const": "array"},
-            "shape": {"type": "array", "minItems": 1, "maxItems": 1},
+            "shape": {
+                "type": "array",
+                "prefixItems": [{"type": "integer"}],
+                "minItems": 1,
+                "maxItems": 1,
+            },
             "dtype": {"type": "string", "examples": ["float64"]},
             "data": {},
         },
@@ -572,7 +572,15 @@ def test_exclusive_number_bounds(field_type, bounds, expected) -> None:
     [
         ({"type": "array", "items": {"type": "integer"}}, "array"),
         ({"type": "array", "minItems": 0, "maxItems": 0}, "number"),
-        ({"type": "array", "minItems": 1, "maxItems": 1}, "array"),
+        (
+            {
+                "type": "array",
+                "prefixItems": [{"type": "integer"}],
+                "minItems": 1,
+                "maxItems": 1,
+            },
+            "array",
+        ),
     ],
 )
 def test_array_field_type_from_shape(shape, expected) -> None:

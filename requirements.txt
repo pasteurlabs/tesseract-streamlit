@@ -177,6 +177,8 @@ mdit-py-plugins==0.7.0
     # via panel
 mdurl==0.1.2
     # via markdown-it-py
+meteorjson==3.13.0
+    # via tesseract-core
 mistune==3.4.0
     # via nbconvert
 more-itertools==11.2.1
@@ -219,9 +221,7 @@ numpy==2.5.5
     #   tesseract-streamlit
     #   trame-rca
 orjson==3.13.0
-    # via
-    #   tesseract-core
-    #   tesseract-streamlit
+    # via tesseract-streamlit
 packaging==26.4
     # via
     #   altair
@@ -412,7 +412,7 @@ terminado==0.19.0
     # via
     #   jupyter-server
     #   jupyter-server-terminals
-tesseract-core==1.16.1
+tesseract-core==1.17.0
     # via tesseract-streamlit
 tornado==6.6.2
     # via
