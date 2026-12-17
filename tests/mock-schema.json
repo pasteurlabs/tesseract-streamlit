@@ -83,41 +83,38 @@
         }
       }
     },
-    "/input_schema": {
-      "get": {
-        "summary": "Input Schema",
-        "description": "Get input schema for tesseract apply function.",
-        "operationId": "input_schema_input_schema_get",
+    "/test": {
+      "post": {
+        "summary": "Test",
+        "description": "Run a single regression test against a Tesseract endpoint.\n\nTests an endpoint by calling it with specified inputs and comparing outputs\nagainst expected values or verifying expected exceptions are raised.\n\nArgs:\n    payload: Test specification containing:\n        - endpoint: Name of endpoint to test (e.g., \"apply\", \"jacobian\")\n        - payload: Input data for the endpoint\n        - expected_outputs: Expected output data (mutually exclusive with expected_exception)\n        - expected_exception: Expected exception type or name (mutually exclusive with expected_outputs)\n        - expected_exception_regex: Optional regex pattern for exception message\n        - atol: Absolute tolerance for numeric comparisons (default: 1e-8)\n        - rtol: Relative tolerance for numeric comparisons (default: 1e-5)\n\nReturns:\n    TestOutputSchema with:\n        - status: \"passed\" | \"failed\" | \"error\"\n        - message: Empty for passed tests, error details for failed/error\n        - endpoint: Name of the tested endpoint\n\nNote:\n    This endpoint is designed for testing and CI/CD workflows.\n    All outcomes return HTTP 200 with status in the response body regardless of success/failure.",
+        "operationId": "test_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestSpec"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Input Schema Input Schema Get"
+                  "$ref": "#/components/schemas/TestOutputSchema"
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "/output_schema": {
-      "get": {
-        "summary": "Output Schema",
-        "description": "Get output schema for tesseract apply function.",
-        "operationId": "output_schema_output_schema_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
+          },
+          "422": {
+            "description": "Validation Error",
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "type": "object",
-                  "title": "Response Output Schema Output Schema Get"
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -139,13 +136,28 @@
         "type": "object",
         "required": ["inputs"],
         "title": "ApplyInputSchema",
-        "differentiable_arrays": {}
+        "differentiable_arrays": {},
+        "field_order": {
+          "": [
+            "name",
+            "age",
+            "height",
+            "alive",
+            "weight",
+            "leg_lengths",
+            "hobby"
+          ],
+          "hobby": ["name", "active", "experience"]
+        }
       },
       "ApplyOutputSchema": {
         "$ref": "#/components/schemas/Apply_OutputSchema",
         "title": "ApplyOutputSchema",
         "description": "The output data from applying the Tesseract.",
-        "differentiable_arrays": {}
+        "differentiable_arrays": {},
+        "field_order": {
+          "": ["greeting"]
+        }
       },
       "Apply_Hobby": {
         "properties": {
@@ -161,10 +173,10 @@
           },
           "experience": {
             "type": "integer",
+            "maximum": 120.0,
+            "minimum": 0.0,
             "title": "Experience",
-            "description": "Experience practising it in years.",
-            "minimum": 0,
-            "maximum": 120
+            "description": "Experience practising it in years."
           }
         },
         "additionalProperties": false,
@@ -182,20 +194,20 @@
           },
           "age": {
             "type": "integer",
+            "maximum": 125.0,
+            "minimum": 0.0,
             "title": "Age",
             "description": "Age of person in years.",
-            "default": 30,
-            "minimum": 0,
-            "maximum": 125
+            "default": 30
           },
           "height": {
             "type": "number",
+            "multipleOf": 0.1,
+            "maximum": 300.0,
+            "minimum": 0.0,
             "title": "Height",
             "description": "Height of person in cm.",
-            "default": 175,
-            "minimum": 0,
-            "maximum": 300,
-            "multipleOf": 0.1
+            "default": 175.0
           },
           "alive": {
             "type": "boolean",
@@ -204,15 +216,163 @@
             "default": true
           },
           "weight": {
-            "$ref": "#/components/schemas/EncodedArrayModel__scalar__float32__noflags",
-            "title": "Weight",
+            "properties": {
+              "object_type": {
+                "type": "string",
+                "const": "array",
+                "title": "Object Type",
+                "description": "Indicates that this dict can be parsed to an array.",
+                "default": "array"
+              },
+              "shape": {
+                "type": "array",
+                "maxItems": 0,
+                "minItems": 0,
+                "title": "Shape",
+                "description": "Shape of the array",
+                "examples": [[]]
+              },
+              "dtype": {
+                "type": "string",
+                "enum": [
+                  "float16",
+                  "float32",
+                  "float64",
+                  "int8",
+                  "int16",
+                  "int32",
+                  "int64",
+                  "bool",
+                  "uint8",
+                  "uint16",
+                  "uint32",
+                  "uint64"
+                ],
+                "title": "Dtype",
+                "description": "Data type of the array",
+                "examples": ["float32"]
+              },
+              "data": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BinrefArrayData"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Base64ArrayData"
+                  },
+                  {
+                    "$ref": "#/components/schemas/JsonArrayData"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CudaIpcArrayData"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NixlArrayData"
+                  }
+                ],
+                "title": "Data",
+                "discriminator": {
+                  "propertyName": "encoding",
+                  "mapping": {
+                    "base64": "#/components/schemas/Base64ArrayData",
+                    "binref": "#/components/schemas/BinrefArrayData",
+                    "cuda_ipc": "#/components/schemas/CudaIpcArrayData",
+                    "json": "#/components/schemas/JsonArrayData",
+                    "nixl": "#/components/schemas/NixlArrayData"
+                  }
+                }
+              }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "minimum": 0.0,
+            "required": ["shape", "dtype", "data"],
+            "title": "EncodedArrayModel__scalar__float32__noflags",
             "description": "The person's weight in kg.",
-            "minimum": 0
+            "array_dtype": "float32",
+            "array_flags": []
           },
           "leg_lengths": {
-            "$ref": "#/components/schemas/EncodedArrayModel__2__float32__noflags",
-            "title": "Leg Lengths",
-            "description": "The length of the person's left and right legs in cm."
+            "properties": {
+              "object_type": {
+                "type": "string",
+                "const": "array",
+                "title": "Object Type",
+                "description": "Indicates that this dict can be parsed to an array.",
+                "default": "array"
+              },
+              "shape": {
+                "prefixItems": [
+                  {
+                    "type": "integer",
+                    "enum": [1, 2]
+                  }
+                ],
+                "type": "array",
+                "maxItems": 1,
+                "minItems": 1,
+                "title": "Shape",
+                "description": "Shape of the array",
+                "examples": [[2]]
+              },
+              "dtype": {
+                "type": "string",
+                "enum": [
+                  "float16",
+                  "float32",
+                  "float64",
+                  "int8",
+                  "int16",
+                  "int32",
+                  "int64",
+                  "bool",
+                  "uint8",
+                  "uint16",
+                  "uint32",
+                  "uint64"
+                ],
+                "title": "Dtype",
+                "description": "Data type of the array",
+                "examples": ["float32"]
+              },
+              "data": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/BinrefArrayData"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Base64ArrayData"
+                  },
+                  {
+                    "$ref": "#/components/schemas/JsonArrayData"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CudaIpcArrayData"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NixlArrayData"
+                  }
+                ],
+                "title": "Data",
+                "discriminator": {
+                  "propertyName": "encoding",
+                  "mapping": {
+                    "base64": "#/components/schemas/Base64ArrayData",
+                    "binref": "#/components/schemas/BinrefArrayData",
+                    "cuda_ipc": "#/components/schemas/CudaIpcArrayData",
+                    "json": "#/components/schemas/JsonArrayData",
+                    "nixl": "#/components/schemas/NixlArrayData"
+                  }
+                }
+              }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": ["shape", "dtype", "data"],
+            "title": "EncodedArrayModel__2__float32__noflags",
+            "description": "The length of the person's left and right legs in cm.",
+            "array_dtype": "float32",
+            "array_flags": []
           },
           "hobby": {
             "$ref": "#/components/schemas/Apply_Hobby",
@@ -249,6 +409,18 @@
             "type": "string",
             "const": "base64",
             "title": "Encoding"
+          },
+          "compression": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "lz4"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compression"
           }
         },
         "additionalProperties": false,
@@ -261,164 +433,56 @@
         "properties": {
           "buffer": {
             "type": "string",
-            "pattern": "^.+?(\\:\\d+)?$",
+            "pattern": "^.+?(\\:\\d+(\\:\\d+)?)?$",
             "title": "Buffer"
           },
           "encoding": {
             "type": "string",
             "const": "binref",
             "title": "Encoding"
+          },
+          "compression": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "lz4"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compression"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": ["buffer", "encoding"],
         "title": "BinrefArrayData",
-        "description": "Data structure that dumps array data to binary file."
+        "description": "Data structure that dumps array data to binary file.\n\nThe buffer field format is ``<path>[:<offset>[:<compressed_size>]]``.\nWhen compression is set, the buffer must include ``:<compressed_size>``\nso readers know how many compressed bytes to read."
       },
-      "EncodedArrayModel__2__float32__noflags": {
+      "CudaIpcArrayData": {
         "properties": {
-          "object_type": {
+          "buffer": {
             "type": "string",
-            "const": "array",
-            "title": "Object Type",
-            "description": "Indicates that this dict can be parsed to an array.",
-            "default": "array"
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[A-Za-z0-9+/=]*:\\d+:\\d+$",
+            "title": "Buffer",
+            "description": "Packed CUDA IPC descriptor: <device>:<handle>:<storage_offset>:<storage_size>"
           },
-          "shape": {
-            "prefixItems": [
-              {
-                "type": "integer",
-                "enum": [1, 2]
-              }
-            ],
-            "items": {
-              "type": "integer"
-            },
-            "type": "array",
-            "maxItems": 1,
-            "minItems": 1,
-            "title": "Shape",
-            "description": "Shape of the array",
-            "examples": [[2]]
-          },
-          "dtype": {
+          "encoding": {
             "type": "string",
-            "enum": [
-              "float16",
-              "float32",
-              "float64",
-              "int8",
-              "int16",
-              "int32",
-              "int64",
-              "bool",
-              "uint8",
-              "uint16",
-              "uint32",
-              "uint64"
-            ],
-            "title": "Dtype",
-            "description": "Data type of the array",
-            "examples": ["float32"]
+            "const": "cuda_ipc",
+            "title": "Encoding"
           },
-          "data": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/BinrefArrayData"
-              },
-              {
-                "$ref": "#/components/schemas/Base64ArrayData"
-              },
-              {
-                "$ref": "#/components/schemas/JsonArrayData"
-              }
-            ],
-            "title": "Data",
-            "discriminator": {
-              "propertyName": "encoding",
-              "mapping": {
-                "base64": "#/components/schemas/Base64ArrayData",
-                "binref": "#/components/schemas/BinrefArrayData",
-                "json": "#/components/schemas/JsonArrayData"
-              }
-            }
+          "compression": {
+            "type": "null",
+            "title": "Compression"
           }
         },
         "additionalProperties": false,
         "type": "object",
-        "required": ["shape", "dtype", "data"],
-        "title": "EncodedArrayModel__2__float32__noflags",
-        "array_flags": []
-      },
-      "EncodedArrayModel__scalar__float32__noflags": {
-        "properties": {
-          "object_type": {
-            "type": "string",
-            "const": "array",
-            "title": "Object Type",
-            "description": "Indicates that this dict can be parsed to an array.",
-            "default": "array"
-          },
-          "shape": {
-            "items": {
-              "type": "integer"
-            },
-            "type": "array",
-            "maxItems": 0,
-            "minItems": 0,
-            "title": "Shape",
-            "description": "Shape of the array",
-            "examples": [[]]
-          },
-          "dtype": {
-            "type": "string",
-            "enum": [
-              "float16",
-              "float32",
-              "float64",
-              "int8",
-              "int16",
-              "int32",
-              "int64",
-              "bool",
-              "uint8",
-              "uint16",
-              "uint32",
-              "uint64"
-            ],
-            "title": "Dtype",
-            "description": "Data type of the array",
-            "examples": ["float32"]
-          },
-          "data": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/BinrefArrayData"
-              },
-              {
-                "$ref": "#/components/schemas/Base64ArrayData"
-              },
-              {
-                "$ref": "#/components/schemas/JsonArrayData"
-              }
-            ],
-            "title": "Data",
-            "discriminator": {
-              "propertyName": "encoding",
-              "mapping": {
-                "base64": "#/components/schemas/Base64ArrayData",
-                "binref": "#/components/schemas/BinrefArrayData",
-                "json": "#/components/schemas/JsonArrayData"
-              }
-            }
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": ["shape", "dtype", "data"],
-        "title": "EncodedArrayModel__scalar__float32__noflags",
-        "array_flags": []
+        "required": ["buffer", "encoding"],
+        "title": "CudaIpcArrayData",
+        "description": "Data structure for CUDA IPC shared GPU memory handles.\n\nThe buffer field packs all four components as\n``<device>:<handle>:<storage_offset>:<storage_size>``, where:\n\n- ``device`` is the UUID of the CUDA device the memory lives on,\n- ``handle`` is the base64-encoded 64-byte cudaIpcMemHandle_t (its base64\n  alphabet never contains ``:``, so it is safe as a field delimiter), or\n  empty for an empty array, which has no memory to share,\n- ``storage_offset`` is the byte offset within the cudaMalloc allocation,\n- ``storage_size`` is the total size in bytes of the cudaMalloc allocation.\n\nThis is only the JSON *schema* for the encoding; all the CUDA runtime\nmachinery that produces and consumes it lives in\n:mod:`tesseract_core.runtime.cuda.ipc`."
       },
       "HTTPValidationError": {
         "properties": {
@@ -442,6 +506,10 @@
             "type": "string",
             "const": "json",
             "title": "Encoding"
+          },
+          "compression": {
+            "type": "null",
+            "title": "Compression"
           }
         },
         "additionalProperties": false,
@@ -451,6 +519,168 @@
         "description": "Data structure for json buffers (list of decimal numbers)."
       },
       "JsonValue": {},
+      "NixlArrayData": {
+        "properties": {
+          "buffer": {
+            "type": "string",
+            "pattern": "^([A-Za-z0-9_.-]+:[A-Za-z0-9+/=]+:\\d+:\\d+|:::)$",
+            "title": "Buffer",
+            "description": "Packed NIXL descriptor: <agent_name>:<agent_metadata>:<address>:<device>"
+          },
+          "encoding": {
+            "type": "string",
+            "const": "nixl",
+            "title": "Encoding"
+          },
+          "compression": {
+            "type": "null",
+            "title": "Compression"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": ["buffer", "encoding"],
+        "title": "NixlArrayData",
+        "description": "Data structure for a NIXL GPU transfer descriptor.\n\nThe buffer field packs ``<agent_name>:<agent_metadata>:<address>:<device>``,\nholding the name and base64-encoded metadata of the producer's NIXL agent,\nthen the device address and producer-side device ordinal of the array's\nregistered bytes. All four are empty for an empty array. Neither the agent\nname nor the base64 alphabet contains ``:``, so it is safe as a delimiter.\n\nThe encoding is produced and consumed in :mod:`tesseract_core.runtime.cuda.nixl`."
+      },
+      "TestCliConfig": {
+        "properties": {
+          "input_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Path"
+          },
+          "volume_mounts": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Mounts"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User"
+          }
+        },
+        "type": "object",
+        "title": "TestCliConfig",
+        "description": "CLI configuration overrides for test execution.\n\nContains original CLI arguments for test configuration.\nOnly includes safe config options that don't pose security risks."
+      },
+      "TestOutputSchema": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["passed", "failed", "error"],
+            "title": "Status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "endpoint": {
+            "type": "string",
+            "title": "Endpoint"
+          }
+        },
+        "type": "object",
+        "required": ["status", "message", "endpoint"],
+        "title": "TestOutputSchema",
+        "description": "Output schema for the test endpoint.\n\nAttributes:\n    status: Test result status:\n        - \"passed\": Test passed all validations\n        - \"failed\": Test failed validation (output mismatch)\n        - \"error\": Endpoint raised unexpected exception\n    message: Empty for passed tests, error details for failed/error\n    endpoint: Name of the tested endpoint"
+      },
+      "TestSpec": {
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "title": "Endpoint"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          },
+          "expected_outputs": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Outputs"
+          },
+          "expected_exception": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Exception"
+          },
+          "expected_exception_regex": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Exception Regex"
+          },
+          "atol": {
+            "type": "number",
+            "title": "Atol",
+            "default": 1e-8
+          },
+          "rtol": {
+            "type": "number",
+            "title": "Rtol",
+            "default": 1e-5
+          },
+          "skip_output_path_checks": {
+            "type": "boolean",
+            "title": "Skip Output Path Checks",
+            "default": false
+          },
+          "cli_config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TestCliConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": ["endpoint", "payload"],
+        "title": "TestSpec",
+        "description": "Test specification for a single regression test.\n\nMust provide exactly one of:\n- expected_outputs: For testing successful execution\n- expected_exception: For testing exception handling"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -474,6 +704,13 @@
           "type": {
             "type": "string",
             "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
           }
         },
         "type": "object",
@@ -481,5 +718,8 @@
         "title": "ValidationError"
       }
     }
-  }
+  },
+  "x-supported-output-formats": ["json", "json+base64", "json+binref"],
+  "x-supported-gpu-transports": ["none"],
+  "x-supported-compressions": ["none", "lz4"]
 }
