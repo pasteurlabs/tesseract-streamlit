@@ -67,7 +67,7 @@ contourpy==1.4.0
     # via matplotlib
 cycler==0.12.1
     # via matplotlib
-cyclopts==5.8.1
+cyclopts==5.10.0
     # via pyvista
 defusedxml==0.7.1
     # via nbconvert
@@ -116,7 +116,7 @@ jinja2==3.1.6
     #   pydeck
     #   tesseract-core
     #   tesseract-streamlit
-jsonpointer==3.12
+jsonpointer==3.13
     # via jsonschema
 jsonschema==4.26.0
     # via
@@ -156,7 +156,7 @@ linkify-it-py==2.2.3
     # via panel
 loguru==0.8.0
     # via trame-dataclass
-markdown==3.11.4
+markdown==3.11.5
     # via panel
 markdown-it-py==4.4.0
     # via
@@ -241,13 +241,13 @@ pandas==3.1.2
     # via streamlit
 pandocfilters==1.5.1
     # via nbconvert
-panel==1.11.2
+panel==1.12.0
     # via
     #   panel-material-ui
     #   stpyvista
-panel-material-ui==0.17.0
+panel-material-ui==0.18.0
     # via panel
-param==2.5.0
+param==2.6.0
     # via
     #   panel
     #   pyviz-comms
@@ -305,7 +305,7 @@ pydantic-core==2.50.5
     # via pydantic
 pydeck==0.9.4
     # via streamlit
-pygments==2.21.0
+pygments==2.21.1
     # via
     #   ipython
     #   ipython-pygments-lexers
@@ -382,7 +382,7 @@ rich==15.0.0
     #   typer
 rich-rst==2.2.0
     # via cyclopts
-rpds-py==2026.9.1
+rpds-py==2026.12.2
     # via
     #   jsonschema
     #   referencing
@@ -404,7 +404,7 @@ starlette==1.11.2
     # via streamlit
 stpyvista==0.2.1
     # via tesseract-streamlit
-streamlit==1.68.0
+streamlit==1.69.0
     # via
     #   stpyvista
     #   tesseract-streamlit
@@ -448,21 +448,22 @@ trame-client==4.1.5
     #   trame-rca
     #   trame-vtk
     #   trame-vuetify
-trame-common==1.3.1
+trame-common==1.3.2
     # via
     #   trame
     #   trame-client
+    #   trame-dataclass
     #   trame-pyvista
     #   trame-rca
     #   trame-server
     #   trame-vtklocal
-trame-dataclass==2.2.2
+trame-dataclass==2.3.0
     # via trame-pyvista
-trame-pyvista==0.3.7
+trame-pyvista==0.3.8
     # via pyvista
 trame-rca==2.12.0
     # via trame-pyvista
-trame-server==4.1.3
+trame-server==4.2.0
     # via
     #   trame
     #   trame-pyvista
@@ -472,9 +473,9 @@ trame-vtklocal==1.9.0
     # via trame-pyvista
 trame-vuetify==3.3.0
     # via trame-pyvista
-turbohtml==1.17.5
+turbohtml==1.18.2
     # via nbconvert
-typer==0.29.5
+typer==0.30.1
     # via tesseract-core
 typing-extensions==4.16.0
     # via
@@ -509,13 +510,13 @@ urllib3==2.8.1
     # via requests
 uvicorn==0.58.0
     # via streamlit
-vtk==9.7.2
+vtk==9.7.3
     # via pyvista
-watchdog==7.1.1 ; sys_platform != 'darwin'
+watchdog==7.1.1 ; sys_platform != 'emscripten'
     # via streamlit
 wcwidth==0.9.6
     # via prompt-toolkit
-webcolors==25.10.0
+webcolors==26.12.0
     # via jsonschema
 websocket-client==1.9.2
     # via jupyter-server
